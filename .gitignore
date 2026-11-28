@@ -1,0 +1,19 @@
+# データと解析結果 (大きいので git には入れない。フォルダだけ残すため .gitkeep は入れる)
+data/*
+!data/.gitkeep
+output/*
+
+# マシンごとの設定
+paths.json
+
+# アライメントの結果 (geometry/<setup>/run<A>/)
+geometry/*/run*/
+
+# ROOT / 作業ファイル
+*.root
+*.d
+*.so
+*.pcm
+*.pdf
+__pycache__/
+
