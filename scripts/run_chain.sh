@@ -22,7 +22,7 @@
 #   --track-models "…"  analysis の track_model (既定: "straightline gbl")
 #   --momentum P        ビーム運動量 (例: 3GeV)。Tracking4D.momentum を上書き
 #
-# 結果: output/<setup>/run<N>/<step>/ に root とログ。
+# 結果: output/<setup>/<step>/ に root とログ。
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -100,7 +100,7 @@ step_align() {
 
 step_analysis() {
   need_run
-  [ -f "$GEO_DIR/aligned.conf" ] || { echo "aligned.conf がありません。先に align を流してください: $GEO_DIR" >&2; exit 1; }
+  [ -f "$GEO_DIR/aligned.conf" ] || { echo "align.conf がありません。先に align を流してください: $GEO_DIR" >&2; exit 1; }
   local m out
   for m in $TRACK_MODELS; do
     out="$OUT_BASE/run${RUN}/analysis_${m}"
