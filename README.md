@@ -30,7 +30,7 @@ Al 板は geometry に入れないので、Al 板の条件 (厚さ, D) によら
 MALTA2_Al_corry/
 ├── README.md
 ├── run_chain.sh                  mask → prealign → align → align_dut → analysis を順に実行する
-├── paths.example.json            マシンごとのパスの雛形 (→ paths.json にコピーして編集)
+├── paths_example.json            マシンごとのパスの雛形 (→ paths.json にコピーして編集)
 ├── paths.sh                      paths.json の読み込み
 ├── config/                       mask, prealign, align, align_dut, analysis
 ├── geometry/
@@ -64,7 +64,7 @@ MALTA の位置は、C × AB で **9 か所**。各位置で「板なし → 板
   ```
   git clone git@github.com:<ユーザー名>/<リポジトリ名>.git
   cd <リポジトリ名>
-  cp paths.example.json paths.json   # 中身をそのマシンに合わせて編集 (git には入れない)
+  cp paths_example.json paths.json   # 中身をそのマシンに合わせて編集 (git には入れない)
   ```
 
   | キー | 意味 |
