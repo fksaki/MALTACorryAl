@@ -1,5 +1,5 @@
 # MALTACorryAl
-# MALTA2_Al_corry — Al 板(恒温槽の壁)を入れた MALTA2 テレスコープデータの Corryvreckan 解析
+# Al 板(恒温槽の壁)を入れた MALTA2 テレスコープデータの Corryvreckan 解析
 
 恒温槽を入れて測定するユーザーのために、MALTA2 テレスコープの reference plane (RP) の最適な距離を調べるための、解析の雛形です。
 DUT の前後に金属板 (Al 板、恒温槽の壁に見立てたもの) を入れて、MALTA の位置 (C, AB) と板の条件 (厚さ, D) を変えて測定したデータを、
