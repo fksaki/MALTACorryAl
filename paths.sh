@@ -8,7 +8,7 @@ PATHS_JSON="${PATHS_JSON:-$REPO_ROOT/paths.json}"
 
 if [ ! -f "$PATHS_JSON" ]; then
   echo "paths.json がありません。次を実行して、中身を編集してください:" >&2
-  echo "  cp $REPO_ROOT/paths.example.json $REPO_ROOT/paths.json" >&2
+  echo "  cp $REPO_ROOT/paths_example.json $REPO_ROOT/paths.json" >&2
   return 1 2>/dev/null || exit 1
 fi
 
