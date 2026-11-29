@@ -1,0 +1,7 @@
+{
+  "env_setup": "",
+  "corry_bin": "corry",
+  "root_bin": "root",
+  "data_dir": "data",
+  "plot_dir": ""
+}

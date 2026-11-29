@@ -20,26 +20,33 @@
 #   --events N          処理するイベント数 (省略すると config の値)
 #   --data-dir DIR      データの場所 (省略すると paths.json の data_dir)
 #   --momentum P        ビーム運動量 (例: 3GeV)。Tracking4D.momentum を上書き
-#
-# ファイル:
-#   geometry/<setup>/init.conf                       入力
-#   geometry/<setup>/run<A>/mask.conf                mask の結果
+
+# 入出力ファイルの場所 (--help には出ない):
+#   geometry/<setup>/init.conf                       入力 (z 位置)
+#   geometry/<setup>/run<A>/mask.conf                mask の結果 (マスクファイルを書き込んだ geometry)
 #   geometry/<setup>/run<A>/prealign.conf            prealign の結果
 #   geometry/<setup>/run<A>/align_<model>.conf       align の結果
 #   geometry/<setup>/run<A>/align_dut_<model>.conf   align_dut の結果 (あれば analysis はこちらを使う)
-#   output/<plate>_<setup>/<step>[_<model>]_run<N>/  step と run ごとのフォルダ。中に root, corry.log など
-#     root の名前: <step>[_<model>]_run<N>.root
+#   output/<plate>_<setup>/<step>[_<model>]_run<N>.root   step と run ごとの root (同じ名前で .log も)
+#     <plate>_<setup> の例: Al1mm_D25mm_C100mm_AB50mm (板なしは Al0mm_C100mm_AB50mm)
+
+
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# リポジトリの一番上 (このファイルが一番上にあっても、scripts/ の中にあっても動く)
-if [ -f "$SCRIPT_DIR/common/paths.sh" ]; then REPO_DIR="$SCRIPT_DIR"; else REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"; fi
-# shellcheck disable=SC1091
-source "$REPO_DIR/common/paths.sh"
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# 使い方の表示
+usage() { awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "${BASH_SOURCE[0]}"; exit 1; }
+
+case "${1:-}" in -h|--help) usage ;; esac
+
+# common/paths.sh を読み込む。paths.json の内容から、次の変数が使えるようになる。
+# shellcheck disable=SC1091
+source "$REPO_DIR/paths.sh"
+
+# 引数で受け取る値の初期値
 SETUP="" ; PLATE="Al0mm" ; RUN="" ; ALIGN_RUN="" ; STEPS="mask prealign align align_dut" ; EVENTS=""
 TRACK_MODELS="straightline gbl" ; MOMENTUM=""
-usage() { awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "${BASH_SOURCE[0]}"; exit 1; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -49,59 +56,68 @@ while [ $# -gt 0 ]; do
     --align-run)     ALIGN_RUN="$2"; shift 2 ;;
     --steps)         STEPS="$2"; shift 2 ;;
     --events)        EVENTS="$2"; shift 2 ;;
-    --data-dir)      DATA_DIR="$2"; shift 2 ;;
+    --data-dir)      DATA_DIR="$2"; shift 2 ;;      # paths.json の data_dir を上書き
     --track-models)  TRACK_MODELS="$2"; shift 2 ;;
     --momentum)      MOMENTUM="$2"; shift 2 ;;
     -h|--help)       usage ;;
     *) echo "不明なオプション: $1" >&2; usage ;;
   esac
 done
-[ -n "$SETUP" ] || usage
-[ -n "$RUN" ] || [ -n "$ALIGN_RUN" ] || { echo "--run が必要です" >&2; exit 1; }
-RUN="${RUN:-$ALIGN_RUN}"
 
-CFG="$REPO_DIR/config"
-A="${ALIGN_RUN:-$RUN}"                      # アライメントに使った run
-INIT="$REPO_DIR/geometry/$SETUP/init.conf"
-GEO_DIR="$REPO_DIR/geometry/$SETUP/run${A}"
-COND_DIR="$REPO_DIR/output/${PLATE}_${SETUP}"
+# 必須
+[ -n "$SETUP" ] || usage                                                          # --setup は必須
+[ -n "$RUN" ] || [ -n "$ALIGN_RUN" ] || { echo "--run が必要です" >&2; exit 1; }   # --run (か --align-run) は必須
+RUN="${RUN:-$ALIGN_RUN}"      # --run が無ければ、--align-run と同じにする
 
-# アライメント系のステップは、板なしの run で流す約束。違う名前なら注意する。
+# パス
+CFG="$REPO_DIR/config"                          # corry の設定ファイル (mask.conf など) の場所
+A="${ALIGN_RUN:-$RUN}"                          # アライメントに使った run (--align-run が無ければ --run と同じ)
+INIT="$REPO_DIR/geometry/$SETUP/init.conf"      # 入力の geometry (自分で書いた z 位置)
+GEO_DIR="$REPO_DIR/geometry/$SETUP/run${A}"     # アライメントの結果 (mask.conf など) を置く場所
+COND_DIR="$REPO_DIR/output/${PLATE}_${SETUP}"   # 出力フォルダ (板の条件 + MALTA 位置)。root と log はここに並ぶ
+
+# アライメント系のステップ (mask, prealign, align, align_dut) は、板なしの run で流す約束。
+# --plate が Al0mm 以外だったら、注意を出す (止めはしない)。
 case " $STEPS " in
   *" mask "*|*" prealign "*|*" align "*|*" align_dut "*)
     [ "$PLATE" = "Al0mm" ] || echo "注意: mask / prealign / align / align_dut は板なし (--plate Al0mm) の run で流す想定です (今の --plate: $PLATE)" >&2 ;;
 esac
 
-# 出力フォルダ: output/<plate>_<setup>/<name>_run<N>   (name = step または step_model)
-out_dir() { echo "$COND_DIR/$1_run$2"; }
-
-# corry を流す。ログを出力先に残す。終了時にクラッシュすることがあるので、非ゼロでも警告だけにする。
-run_corry() {   # run_corry OUT_DIR config.conf [-o ...]
-  local out="$1"; shift
-  mkdir -p "$out"
-  echo "=== corry -c $*"
-  if ! "$CORRY_BIN" -c "$@" 2>&1 | tee "$out/corry.log"; then
-    echo "警告: corry が非ゼロで終了しました。結果を書き終えたあとのクラッシュなら、結果を確認して続けてください: $out/corry.log" >&2
+# corry を 1 回流す関数。
+#   使い方: run_corry <名前> <設定ファイル> [-o 項目=値 ...]
+#   <名前> は、出力ファイルの名前。例: analysis_gbl_run121
+#     → output/<plate>_<setup>/analysis_gbl_run121.root と analysis_gbl_run121.log ができる。
+run_corry() {
+  local name="$1" conf="$2"; shift 2            # 名前と設定ファイルを取り出す。残りが追加の -o になる
+  mkdir -p "$COND_DIR"                          # 出力フォルダを作る (無いと corry がエラーになる)
+  echo "=== corry -c $conf -o output_directory=$COND_DIR -o histogram_file=$name.root $*"   # これから流す corry のコマンドを表示する
+  # corry を実行して、画面に出ると同時に <名前>.log にも保存する (tee)。
+  # corry は終了時にクラッシュすることがある。結果を書き終えた後なら問題ないので、
+  # 失敗しても止めずに、警告だけを出す。
+  if ! "$CORRY_BIN" -c "$conf" \
+        -o output_directory="$COND_DIR" -o histogram_file="$name.root" \
+        "$@" 2>&1 | tee "$COND_DIR/$name.log"; then
+    echo "警告: corry が非ゼロで終了しました。結果を書き終えたあとのクラッシュなら、結果を確認して続けてください: $COND_DIR/$name.log" >&2
   fi
 }
 
-# 追加の -o オプション (イベント数、運動量)
+# 条件によって足す -o オプションを作る関数 (run_corry の最後に付ける)。
 extra_opts() {
   [ -z "$EVENTS" ] || echo "-o number_of_events=$EVENTS"
   [ -z "$1" ] || [ -z "$MOMENTUM" ] || echo "-o Tracking4D.momentum=$MOMENTUM"
 }
 
+# 入力の geometry (init.conf) があるか確認する。無ければ、メッセージを出して終了。
 need_init() { [ -f "$INIT" ] || { echo "$INIT がありません。geometry を用意してください" >&2; exit 1; }; }
+
 
 step_mask() {
   need_init
   mkdir -p "$GEO_DIR"
-  local out; out="$(out_dir mask "$A")"
   # shellcheck disable=SC2046
-  run_corry "$out" "$CFG/mask.conf" \
+  run_corry "mask_run${A}" "$CFG/mask.conf" \
     -o detectors_file="$INIT" \
-    -o detectors_file_updated="$GEO_DIR/masked.conf" \
-    -o output_directory="$out" -o histogram_file="mask_run${A}.root" \
+    -o detectors_file_updated="$GEO_DIR/mask.conf" \
     -o EventLoaderMALTA.base_path="$DATA_DIR" -o EventLoaderMALTA.run_number="$A" \
     $(extra_opts "")
 }
@@ -109,31 +125,28 @@ step_mask() {
 step_prealign() {
   need_init
   mkdir -p "$GEO_DIR"
-  local in="$GEO_DIR/masked.conf"
-  if [ ! -f "$in" ]; then
-    echo "警告: masked.conf がありません。マスクなしの init.conf から prealign します (先に mask を流すのがおすすめ)" >&2
-    in="$INIT"
+  local in="$GEO_DIR/mask.conf"
+  if [ ! -f "$in" ]; then                       # mask をまだ流していないとき
+    echo "警告: mask.conf がありません。マスクなしの init.conf から prealign します (先に mask を流すのがおすすめ)" >&2
+    in="$INIT"                                  # マスクなしの init.conf で代用する
   fi
-  local out; out="$(out_dir prealign "$A")"
   # shellcheck disable=SC2046
-  run_corry "$out" "$CFG/prealign.conf" \
+  run_corry "prealign_run${A}" "$CFG/prealign.conf" \
     -o detectors_file="$in" \
     -o detectors_file_updated="$GEO_DIR/prealign.conf" \
-    -o output_directory="$out" -o histogram_file="prealign_run${A}.root" \
     -o EventLoaderMALTA.base_path="$DATA_DIR" -o EventLoaderMALTA.run_number="$A" \
     $(extra_opts "")
 }
 
 step_align() {
+  # 入力の prealign.conf が無ければ、先に prealign を流すよう伝えて終了する
   [ -f "$GEO_DIR/prealign.conf" ] || { echo "prealign.conf がありません。先に prealign を流してください: $GEO_DIR" >&2; exit 1; }
-  local m out
+  local m
   for m in $TRACK_MODELS; do
-    out="$(out_dir "align_${m}" "$A")"
     # shellcheck disable=SC2046
-    run_corry "$out" "$CFG/align.conf" \
+    run_corry "align_${m}_run${A}" "$CFG/align.conf" \
       -o detectors_file="$GEO_DIR/prealign.conf" \
       -o detectors_file_updated="$GEO_DIR/align_${m}.conf" \
-      -o output_directory="$out" -o histogram_file="align_${m}_run${A}.root" \
       -o EventLoaderMALTA.base_path="$DATA_DIR" -o EventLoaderMALTA.run_number="$A" \
       -o Tracking4D.track_model="$m" \
       $(extra_opts 1)
@@ -141,15 +154,13 @@ step_align() {
 }
 
 step_align_dut() {
-  local m out
+  local m
   for m in $TRACK_MODELS; do
     [ -f "$GEO_DIR/align_${m}.conf" ] || { echo "align_${m}.conf がありません。先に align を流してください: $GEO_DIR" >&2; exit 1; }
-    out="$(out_dir "align_dut_${m}" "$A")"
     # shellcheck disable=SC2046
-    run_corry "$out" "$CFG/align_dut.conf" \
+    run_corry "align_dut_${m}_run${A}" "$CFG/align_dut.conf" \
       -o detectors_file="$GEO_DIR/align_${m}.conf" \
       -o detectors_file_updated="$GEO_DIR/align_dut_${m}.conf" \
-      -o output_directory="$out" -o histogram_file="align_dut_${m}_run${A}.root" \
       -o EventLoaderMALTA.base_path="$DATA_DIR" -o EventLoaderMALTA.run_number="$A" \
       -o Tracking4D.track_model="$m" \
       $(extra_opts 1)
@@ -157,22 +168,21 @@ step_align_dut() {
 }
 
 step_analysis() {
-  local m out geo
+  local m geo
   for m in $TRACK_MODELS; do
     geo="$GEO_DIR/align_dut_${m}.conf"
     [ -f "$geo" ] || geo="$GEO_DIR/align_${m}.conf"
     [ -f "$geo" ] || { echo "align_${m}.conf がありません。先に align を流してください: $GEO_DIR" >&2; exit 1; }
-    out="$(out_dir "analysis_${m}" "$RUN")"
     # shellcheck disable=SC2046
-    run_corry "$out" "$CFG/analysis.conf" \
+    run_corry "analysis_${m}_run${RUN}" "$CFG/analysis.conf" \
       -o detectors_file="$geo" \
-      -o output_directory="$out" -o histogram_file="analysis_${m}_run${RUN}.root" \
       -o EventLoaderMALTA.base_path="$DATA_DIR" -o EventLoaderMALTA.run_number="$RUN" \
       -o Tracking4D.track_model="$m" \
       $(extra_opts 1)
   done
 }
 
+# --steps で指定されたステップを、書かれた順に実行する。
 for s in $STEPS; do
   case "$s" in
     mask)      step_mask ;;
