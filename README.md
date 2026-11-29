@@ -10,10 +10,18 @@ Corryvreckan (corry) で、**GBL と straightline の両方**で解析します�
 MALTA の配置 (setup、`C<C>mm_AB<AB>mm`) ごとに、geometry (`geometry/<setup>/init.conf`) を、9 か所すべて用意済みです。アライメントは板なしの run で 1 回だけ行い、その結果を同じ位置の板あり run の解析に使い回します。
 Al 板は geometry に入れないので、Al 板の条件 (厚さ, D) によらず geometry は MALTA の位置ごとに 1 つです。
 
-```
-geometry/<setup>/init.conf ─→ run<A>/mask.conf → run<A>/prealign.conf ─→ run<A>/align_<model>.conf ─→ 板あり run の解析にも使う
-                                      (板なし run A でアライン)
-結果: output/<plate>_<setup>/<step>[_<model>]_run<N>.root と .log (N = そのステップが読んだ run)
+```text
+[1] 板なし run <A> でアライメントを作成 (geometry/<setup>/run<A>/ に保存)
+  init.conf ─→ mask.conf ─→ prealign.conf ─→ align_<model>.conf ─→ align_dut_<model>.conf
+       │            │              │                  │                      │
+       ▼            ▼              ▼                  ▼                      ▼
+  (出力先はすべて output/Al0mm_<setup>/<step>[_<model>]_run<A>.{root,log})
+
+[2] 同じ配置の run <N> を解析 (板なし run A 自身、または板あり run B, C...)
+  run<A>/align_dut_<model>.conf ──(geometry として読み込み)──▶ analysis
+                                                                  │
+                                                                  ▼
+                                output/<plate>_<setup>/analysis_<model>_run<N>.{root,log}
 ```
 
 ## 2. ディレクトリ構成
@@ -28,7 +36,6 @@ MALTA2_Al_corry/
 ├── geometry/
 │   └── C<C>mm_AB<AB>mm/init.conf   各 MALTA 位置の z 位置 (9 か所)
 │       └── run<A>/               アライメントの結果
-├── macros/                       結果の図を作る ROOT マクロ (σ vs A=B など)
 ├── data/                         run_<番号>_<面の番号>.root を置く場所
 └── output/                       corry の出力
     └── Al<t>mm_D<D>mm_C<C>mm_AB<AB>mm/        板の条件 + 位置ごと (板なしは Al0mm_C<C>mm_AB<AB>mm)
@@ -68,9 +75,16 @@ MALTA の位置は、C × AB で **9 か所**。各位置で「板なし → 板
   | `data_dir` | データの場所 (`--data-dir` の既定値) |
   | `plot_dir` | 図の置き場 (空ならリポジトリ内) |
 
-  相対パスは、リポジトリの一番上から見たものです。環境変数 (`CORRY_BIN`, `DATA_DIR` など) で、その場だけ上書きできます。
-- データ: MaltaDAQ の `run_<6桁の run 番号>_<面の番号>.root` (EventLoaderMALTA の形式)。
-  面の番号 0..6 は、上流から `MALTA2_0, MALTA2_1, MALTA2_2, DUT_MALTA2, MALTA2_3, MALTA2_4, MALTA2_5` に対応する想定です (要確認)。
+- **パスの指定基準:** `paths.json` 内の相対パスは、リポジトリのルートディレクトリ（最上位階層）を基準とします。一時的に設定を変更したい場合は、実行時に環境変数（`CORRY_BIN`, `DATA_DIR` など）を指定して上書きできます。
+- **入力データ形式:** MaltaDAQ で出力された ROOT ファイル（`run_<6桁のrun番号>_<プレーン番号>.root`）を `EventLoaderMALTA` モジュールで読み込みます。
+- **プレーン番号と検出器の対応:** プレーン番号 `0`〜`6` は、ビーム上流から順に以下の検出器に対応します。
+  - `0`: `MALTA2_0`
+  - `1`: `MALTA2_1`
+  - `2`: `MALTA2_2`
+  - `3`: `DUT_MALTA2`
+  - `4`: `MALTA2_3`
+  - `5`: `MALTA2_4`
+  - `6`: `MALTA2_5`
 
 ## 5. 解析の流れ
 
@@ -108,3 +122,20 @@ z は、DUT = 0 として -(C+2AB), -(C+AB), -C, 0, +C, +(C+AB), +(C+2AB) です
 
 - track_model は、既定で `straightline` と `gbl` の両方を流します (`--track-models gbl` で片方だけ)。
 - 結果は `output/<plate>_<setup>/analysis_<model>_run<N>.root` に出ます。
+
+### 5.4 run_chain.sh のオプション
+
+| オプション | 意味 | 既定値 |
+|---|---|---|
+| `--setup` | 使う geometry の名前 (例: `C100mm_AB50mm`) | (必須) |
+| `--plate` | 出力フォルダの前につける名前 (例: `Al0mm`, `Al1mm_D25mm`) | `Al0mm` |
+| `--run` | 解析する run の番号 | (必須) |
+| `--align-run` | 位置合わせの結果を使う (板なしの) run の番号 | `--run` と同じ |
+| `--steps` | 実行するステップ (例: `analysis` だけ) | `"mask prealign align align_dut"` |
+| `--events` | 読むイベント数 (config の `number_of_events` を上書き) | config の値 |
+| `--track-models` | 使う track_model | `"straightline gbl"` |
+| `--momentum` | GBL に使うビームの運動量 (例: `3GeV`) | config の `momentum` |
+| `--data-dir` | データの場所 (`paths.json` の `data_dir` を、その場だけ上書き) | `paths.json` の値 |
+
+GBL は、センサーの物質量 (`material_budget`) と運動量から多重散乱を見積もります。
+`config/align.conf` と `config/analysis.conf` の `momentum` (今は 3 GeV) が、実際のビームと合っているかを、解析の前に確認してください。
