@@ -51,7 +51,7 @@ DUT を z = 0 として、RP は ±C、±(C+AB)、±(C+2AB) (A = B = AB)。Al �
 |---|---|---|
 | C | DUT - RP 間の距離 (DUT に一番近い RP まで) | 100, 125, 150 mm |
 | AB | RP どうしの距離 (A = B) | 50, 100, 150 mm (200 mm が設置できる場合は 150 を 200 に) |
-| D | DUT - Al 板の距離 | 25, 50, 75 mm |
+| D | DUT - Al 板の距離 | 30, 50, 75 mm |
 | 板厚 | Al 板の厚さ | 板なし, 1, 3 mm |
 
 MALTA の位置は、C × AB で **9 か所**。各位置で「板なし → 板あり (板厚 2 × D 3)」の **7 条件** (合計 63 条件)。
@@ -81,10 +81,10 @@ MALTA の位置は、C × AB で **9 か所**。各位置で「板なし → 板
   - `0`: `MALTA2_0`
   - `1`: `MALTA2_1`
   - `2`: `MALTA2_2`
-  - `3`: `DUT_MALTA2`
-  - `4`: `MALTA2_3`
-  - `5`: `MALTA2_4`
-  - `6`: `MALTA2_5`
+  - `3`: `MALTA2_3`
+  - `4`: `MALTA2_4`
+  - `5`: `MALTA2_5`
+  - `6`: `MALTA2_6`
 
 ## 5. 解析の流れ
 
@@ -103,7 +103,7 @@ z は、DUT = 0 として -(C+2AB), -(C+AB), -C, 0, +C, +(C+AB), +(C+2AB) です
 
 出力は `output/<plate>_<setup>/<step>[_<model>]_run<N>.root` (と同じ名前の `.log`) に出ます。
 
-- `<plate>`: `--plate` で指定する出力フォルダの名前です。板なしは `Al0mm`、板ありは `Al1mm_D25mm` などです。log note の条件と合わせて書いてください。
+- `<plate>`: `--plate` で指定する出力フォルダの名前です。板なしは `Al0mm`、板ありは `Al1mm_D30mm` などです。log note の条件と合わせて書いてください。
 - `<model>`: track_model で、`straightline` か `gbl` です。mask と prealign はトラックを使わないので、`<model>` は付きません。
 
 ### 5.3 同じ位置の run を解析
@@ -114,10 +114,10 @@ z は、DUT = 0 として -(C+2AB), -(C+AB), -C, 0, +C, +(C+AB), +(C+2AB) です
 ./run_chain.sh --setup C100mm_AB50mm --plate Al0mm --align-run 120 --run 120 --steps analysis
 ```
 
-板ありの run (run 121 = Al 1 mm, D = 25 mm など):
+板ありの run (run 121 = Al 1 mm, D = 30 mm など):
 
 ```
-./run_chain.sh --setup C100mm_AB50mm --plate Al1mm_D25mm --align-run 120 --run 121 --steps analysis
+./run_chain.sh --setup C100mm_AB50mm --plate Al1mm_D30mm --align-run 120 --run 121 --steps analysis
 ```
 
 - track_model は、既定で `straightline` と `gbl` の両方を流します (`--track-models gbl` で片方だけ)。
@@ -128,7 +128,7 @@ z は、DUT = 0 として -(C+2AB), -(C+AB), -C, 0, +C, +(C+AB), +(C+2AB) です
 | オプション | 意味 | 既定値 |
 |---|---|---|
 | `--setup` | 使う geometry の名前 (例: `C100mm_AB50mm`) | (必須) |
-| `--plate` | 出力フォルダの前につける名前 (例: `Al0mm`, `Al1mm_D25mm`) | `Al0mm` |
+| `--plate` | 出力フォルダの前につける名前 (例: `Al0mm`, `Al1mm_D30mm`) | `Al0mm` |
 | `--run` | 解析する run の番号 | (必須) |
 | `--align-run` | 位置合わせの結果を使う (板なしの) run の番号 | `--run` と同じ |
 | `--steps` | 実行するステップ (例: `analysis` だけ) | `"mask prealign align align_dut"` |
