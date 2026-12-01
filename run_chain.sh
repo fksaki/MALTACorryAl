@@ -20,6 +20,7 @@
 #   --events N          処理するイベント数 (省略すると config の値)
 #   --data-dir DIR      データの場所 (省略すると paths.json の data_dir)
 #   --momentum P        ビーム運動量 (例: 3GeV)。Tracking4D.momentum を上書き
+#   --real-data yes|no  実データなら yes、シミュレーションなら no (既定: yes)。EventLoaderMALTA.real_data を上書き
 
 # 入出力ファイルの場所 (--help には出ない):
 #   geometry/<setup>/init.conf                       入力 (z 位置)
@@ -30,23 +31,19 @@
 #   output/<plate>_<setup>/<step>[_<model>]_run<N>.root   step と run ごとの root (同じ名前で .log も)
 #     <plate>_<setup> の例: Al1mm_D25mm_C100mm_AB50mm (板なしは Al0mm_C100mm_AB50mm)
 
-
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# 使い方の表示
 usage() { awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "${BASH_SOURCE[0]}"; exit 1; }
 
 case "${1:-}" in -h|--help) usage ;; esac
 
-# common/paths.sh を読み込む。paths.json の内容から、次の変数が使えるようになる。
 # shellcheck disable=SC1091
 source "$REPO_DIR/paths.sh"
 
-# 引数で受け取る値の初期値
 SETUP="" ; PLATE="Al0mm" ; RUN="" ; ALIGN_RUN="" ; STEPS="mask prealign align align_dut" ; EVENTS=""
-TRACK_MODELS="straightline gbl" ; MOMENTUM=""
+TRACK_MODELS="straightline gbl" ; MOMENTUM="" ; REAL_DATA="yes"
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -59,12 +56,14 @@ while [ $# -gt 0 ]; do
     --data-dir)      DATA_DIR="$2"; shift 2 ;;      # paths.json の data_dir を上書き
     --track-models)  TRACK_MODELS="$2"; shift 2 ;;
     --momentum)      MOMENTUM="$2"; shift 2 ;;
+    --real-data|--real_data) REAL_DATA="$2"; shift 2 ;;   # yes か no。EventLoaderMALTA.real_data を上書き
     -h|--help)       usage ;;
-    *) echo "不明なオプション: $1" >&2; usage ;;
+    *) echo "不明なオプション: $1" >&2; usage ;;     # 知らないオプションは、使い方を出して終了
   esac
 done
 
-# 必須
+case "$REAL_DATA" in yes|no) ;; *) echo "--real-data は yes か no で指定してください (今: $REAL_DATA)" >&2; exit 1 ;; esac
+
 [ -n "$SETUP" ] || usage                                                          # --setup は必須
 [ -n "$RUN" ] || [ -n "$ALIGN_RUN" ] || { echo "--run が必要です" >&2; exit 1; }   # --run (か --align-run) は必須
 RUN="${RUN:-$ALIGN_RUN}"      # --run が無ければ、--align-run と同じにする
@@ -85,7 +84,6 @@ esac
 
 # corry を 1 回流す関数。
 #   使い方: run_corry <名前> <設定ファイル> [-o 項目=値 ...]
-#   <名前> は、出力ファイルの名前。例: analysis_gbl_run121
 #     → output/<plate>_<setup>/analysis_gbl_run121.root と analysis_gbl_run121.log ができる。
 run_corry() {
   local name="$1" conf="$2"; shift 2            # 名前と設定ファイルを取り出す。残りが追加の -o になる
@@ -104,12 +102,12 @@ run_corry() {
 # 条件によって足す -o オプションを作る関数 (run_corry の最後に付ける)。
 extra_opts() {
   [ -z "$EVENTS" ] || echo "-o number_of_events=$EVENTS"
+  [ "$REAL_DATA" = "yes" ] || echo "-o EventLoaderMALTA.real_data=false"
   [ -z "$1" ] || [ -z "$MOMENTUM" ] || echo "-o Tracking4D.momentum=$MOMENTUM"
 }
 
 # 入力の geometry (init.conf) があるか確認する。無ければ、メッセージを出して終了。
 need_init() { [ -f "$INIT" ] || { echo "$INIT がありません。geometry を用意してください" >&2; exit 1; }; }
-
 
 step_mask() {
   need_init
